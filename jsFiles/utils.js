@@ -79,7 +79,7 @@ const CSV_TRIAL_FIELDS = [
     // device and browser
     "screen_w", "screen_h", "device_pixel_ratio", "user_agent",
     // design
-    "spinner_type", "round", "order", "bonus_round", "order_perm", "chosen_spinner",
+    "spinner_type", "prize_set", "round", "order", "bonus_round", "order_perm", "chosen_spinner",
     "high_outcome_order", "medium_outcome_order", "half51_outcome_order",
     "distractor_seed", "distractor_schedule",
     // answers
@@ -88,7 +88,7 @@ const CSV_TRIAL_FIELDS = [
     "happiness_training_q", "thumbs_training_q", "load_time", "view_history",
     "gender", "age", "ethnicity", "english", "finalWord",
     // wheel screen (layout at the start of the wheel)
-    "score", "n_spins",
+    "score", "n_spins", "candy_total",
     // "bypassed" on the camera screen when the experimenter skipped eye tracking
     "eye_tracking",
     // eye-tracking accuracy check (validation trials; offsets in viewport px)
@@ -820,6 +820,21 @@ const launchGreenConfetti = () => {
   return cleanup;
 };
 
+// Fit a prize image inside a square without stretching it. Faces are nearly
+// square, so they look the same; wide prizes stay fully inside the wedge.
+const drawImageContained = (ctx, img, x, y, box) => {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) {
+    ctx.drawImage(img, x, y, box, box);
+    return;
+  }
+  const scale = Math.min(box / iw, box / ih);
+  const w = iw * scale;
+  const h = ih * scale;
+  ctx.drawImage(img, x + (box - w) / 2, y + (box - h) / 2, w, h);
+};
+
 // static mini-wheel preview for choice screens
 const drawWheelPreview = (canvas, sectors) => {
   const ctx = canvas.getContext("2d");
@@ -860,7 +875,7 @@ const drawWheelPreview = (canvas, sectors) => {
       const faceSrc = sectors[i].face;
       const img = faceSrc ? faceImages[faceSrc] : null;
       if (img && img.complete && img.naturalWidth > 0) {
-        ctx.drawImage(img, -faceSize / 2, faceOffsetY - faceSize / 2, faceSize, faceSize);
+        drawImageContained(ctx, img, -faceSize / 2, faceOffsetY - faceSize / 2, faceSize);
       }
       ctx.restore();
     }
@@ -885,13 +900,18 @@ const drawWheelPreview = (canvas, sectors) => {
 };
 
 // code for spinner task
-const createSpinner = function(canvas, spinnerData, score, sectors, spinnerType, forcedOutcomes) {
+const createSpinner = function(canvas, spinnerData, score, sectors, spinnerType, forcedOutcomes, candyCounter) {
 
   /* get context */
   const ctx = canvas.getContext("2d"); 
 
   /* get collected-faces tray */
   const collectedFacesEl = document.getElementById("collected-faces");
+  const scoreTitleEl = document.querySelector(".score-board-title");
+  const showCandyTotal = () => {
+    if (candyCounter && scoreTitleEl) scoreTitleEl.textContent = `Your candy: ${candyCounter.total}`;
+  };
+  showCandyTotal();
 
   /* get wheel properties */
   let wheelWidth = canvas.getBoundingClientRect()['width'];
@@ -1240,7 +1260,7 @@ const createSpinner = function(canvas, spinnerData, score, sectors, spinnerType,
       const img = faceSrc ? faceImages[faceSrc] : null;
       const faceRadius = faceOffsetY * (drawRadius / rad);
       if (img && img.complete) {
-        ctx.drawImage(img, -faceSize / 2, faceRadius - faceSize / 2, faceSize, faceSize);
+        drawImageContained(ctx, img, -faceSize / 2, faceRadius - faceSize / 2, faceSize);
         if (isSpinning && i === highlightIndex) {
           ctx.beginPath();
           ctx.strokeStyle = "#000";
@@ -1359,6 +1379,10 @@ const createSpinner = function(canvas, spinnerData, score, sectors, spinnerType,
       playFaceSound(sector.value);
     }
     fireTrigger("land");
+    if (candyCounter) {
+      candyCounter.total += candyCounter.deltas[sector.value] || 0;
+      showCandyTotal();
+    }
     updateScore(sector.value, sector.color, sector.face);
     if (forcedValueQueue && forcedValueQueue.length > 0) {
       forcedValueQueue.shift();

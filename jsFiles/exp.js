@@ -1,5 +1,79 @@
 
-const exp = (function() {
+const FACE_PRIZES = [
+    { value: 1, label: "Very bad", face: "./img/new-faces/1.png" },
+    { value: 2, label: "Bad", face: "./img/new-faces/2.png" },
+    { value: 3, label: "Okay", face: "./img/new-faces/3.png" },
+    { value: 4, label: "Good", face: "./img/new-faces/4.png" },
+    { value: 5, label: "Very Good", face: "./img/new-faces/5.png" },
+];
+
+const itemPrizeLabel = { 1: "Very bad", 2: "Bad", 3: "Okay", 4: "Good", 5: "Very Good" };
+
+const makeItemPrizes = (id, values, labels) => values.map((value) => ({
+    value,
+    label: (labels && labels[value]) || itemPrizeLabel[value],
+    face: `./img/prizes/${id}/${value}.png`,
+}));
+
+// Four-level games have no Okay prize and use only the high wheel.
+const itemPrizes = (id, labels) => makeItemPrizes(id, [1, 2, 4, 5], labels);
+// Five-level games use the same six wheels as the original game.
+const fivePrizes = (id, labels) => makeItemPrizes(id, [1, 2, 3, 4, 5], labels);
+const countLabels = (noun) => ({ 1: `1 ${noun}`, 2: `2 ${noun}`, 3: `3 ${noun}`, 4: `4 ${noun}`, 5: `5 ${noun}` });
+
+const CANDY_START = 10;
+
+// One configuration per version.
+// intro / compareQuestion / transition override the generic prize copy.
+// introImages are shown with that story and are never wheel wedges.
+const PRIZE_SETS = [
+    { id: "faces", name: "Original Game (Smiley Faces)", noun: "face", plural: "faces", original: true, prizes: FACE_PRIZES },
+    { id: "cars", name: "Cars Game", noun: "car", plural: "cars", original: false, prizes: itemPrizes("cars") },
+    { id: "trophies", name: "Trophies Game", noun: "trophy", plural: "trophies", original: false, prizes: itemPrizes("trophies") },
+    {
+        id: "toys", name: "Toys Game", noun: "toy", plural: "toys", original: false, prizes: itemPrizes("toys"),
+        intro: "The kids get to play with these toys.",
+        compareQuestion: "Which is better to play with?",
+    },
+    { id: "houses", name: "Houses Game", noun: "house", plural: "houses", original: false, prizes: itemPrizes("houses") },
+    {
+        id: "crayons", name: "Crayons Game", noun: "crayon", plural: "crayons", original: false, prizes: fivePrizes("crayons"),
+        intro: "The kids get to draw with these crayons.",
+        compareQuestion: "Which is better to draw with?",
+    },
+    { id: "castles", name: "Castles Game", noun: "castle", plural: "castles", original: false, prizes: itemPrizes("castles") },
+    {
+        id: "rocket", name: "Rocket Ship Game", noun: "rocket ship", plural: "rocket ships", original: false, prizes: fivePrizes("rocket"),
+        intro: "This is a rocket ship. The goal is to get it to outer space. The flames are fuel.",
+        introImages: ["./img/prizes/rocket/ship.png", "./img/prizes/rocket/space.png"],
+        compareQuestion: "Which is better for getting to outer space?",
+    },
+    {
+        id: "fish", name: "Fish Game", noun: "fish", plural: "fish", original: false,
+        prizes: fivePrizes("fish", countLabels("fish")),
+        intro: "This is your tank. You are trying to fill it up with fish.",
+        introImages: ["./img/prizes/fish/tank.png"],
+        compareQuestion: "How many fish do you want in your tank?",
+        transition: "You will spin to get fish for your tank.",
+    },
+    {
+        id: "candy", name: "Candy Game", noun: "candy", plural: "candy", original: false,
+        prizes: fivePrizes("candy", countLabels("candy")),
+        compareQuestion: "How much candy do you want?",
+    },
+    {
+        id: "candy_gain_loss", name: "Candy Gain or Lose Game", noun: "candy", plural: "candy", original: false,
+        prizes: fivePrizes("candy_gain_loss", {
+            1: "Lose 2 candy", 2: "Lose 1 candy", 3: "No change", 4: "Gain 1 candy", 5: "Gain 2 candy",
+        }),
+        intro: `You start with ${CANDY_START} candy. When you spin, you can gain candy or lose candy.`,
+        compareQuestion: "Which is better?",
+        transition: "You will spin to gain or lose candy.",
+        candyCounter: { start: CANDY_START, deltas: { 1: -2, 2: -1, 3: 0, 4: 1, 5: 2 } },
+    },
+];
+
+function buildExperiment(prizeSet) {
 
 
     var p = {};
@@ -53,6 +127,7 @@ const exp = (function() {
             <p id="home-error" class="home-entry-error" hidden>Please enter a participant number.</p>
             <div class="home-entry-actions">
               <button type="button" id="home-start" class="jspsych-btn">Start</button>
+              <button type="button" id="home-skip-game" class="jspsych-btn home-entry-test">Skip to the start of the game</button>
               <button type="button" id="home-test" class="jspsych-btn home-entry-test">Skip to wheels (test)</button>
             </div>
           </div>
@@ -64,8 +139,9 @@ const exp = (function() {
             const input = document.getElementById("home-participant-id");
             const err = document.getElementById("home-error");
             const startBtn = document.getElementById("home-start");
+            const skipBtn = document.getElementById("home-skip-game");
             const testBtn = document.getElementById("home-test");
-            if (!input || !startBtn || !testBtn) return;
+            if (!input || !startBtn || !skipBtn || !testBtn) return;
 
             // the shortcut skips consent, camera setup, and training — only show
             // it to experimenters who open the page with ?test=1
@@ -87,6 +163,10 @@ const exp = (function() {
                     return;
                 }
                 finish("full", id);
+            });
+
+            skipBtn.addEventListener("click", () => {
+                finish("game", "skip");
             });
 
             testBtn.addEventListener("click", () => {
@@ -474,9 +554,26 @@ const exp = (function() {
         "transition_play_game"
     );
     p.facesTransition = makeBackdropTransition(
-        "You will see spinners with faces on them",
+        prizeSet.original
+            ? "You will see spinners with faces on them"
+            : (prizeSet.transition || `You will see spinners with ${prizeSet.plural} on them`),
         "transition_faces"
     );
+
+    const prizeBanner = (prizeSet.introImages || []).map((src) =>
+        `<img src="${src}" alt="" class="prize-intro-img" />`
+    ).join("");
+    if (prizeSet.intro) {
+        p.prizeIntro = {
+            type: jsPsychHtmlButtonResponse,
+            stimulus: `<div class="parent prize-intro">
+                ${prizeBanner ? `<div class="prize-intro-images">${prizeBanner}</div>` : ""}
+                <p><strong>${prizeSet.intro}</strong></p>
+            </div>`,
+            choices: ["Continue"],
+            data: { phase: "prize_intro" },
+        };
+    }
     p.chooseTransition = makeBackdropTransition(
         "Now, you get to choose a wheel to spin 3 more times",
         "transition_choose"
@@ -650,14 +747,19 @@ const exp = (function() {
         feedbackPhase,
         onLoad,
         scoreChosen,
+        noun = "face",
+        prompt,
+        bannerHtml = "",
     }) => {
         let lastCorrect = false;
         let attempt = 0;
+        const questionLine = prompt || `Which ${noun} is better?`;
 
         const compare = {
             type: jsPsychHtmlButtonResponse,
             stimulus: `<div class='parent face-compare'>
-                <p><strong>Question ${question}: Which face is better?</strong></p>
+                ${bannerHtml}
+                <p><strong>Question ${question}: ${questionLine}</strong></p>
             </div>`,
             choices,
             button_html: buttonHtml,
@@ -841,13 +943,7 @@ const exp = (function() {
         post_trial_gap: 500,
     };
 
-    const faceTrainingItems = [
-        { value: 1, label: "Very bad", face: "./img/new-faces/1.png" },
-        { value: 2, label: "Bad", face: "./img/new-faces/2.png" },
-        { value: 3, label: "Okay", face: "./img/new-faces/3.png" },
-        { value: 4, label: "Good", face: "./img/new-faces/4.png" },
-        { value: 5, label: "Very Good", face: "./img/new-faces/5.png" },
-    ];
+    const faceTrainingItems = prizeSet.original ? FACE_PRIZES.slice() : prizeSet.prizes;
 
     const prizeFaceButtons = faceTrainingItems.map((item) =>
         `<button class="jspsych-btn prize-face-btn" type="button">` +
@@ -878,24 +974,37 @@ const exp = (function() {
         faceTrainingItems.map((item) => [item.value, item])
     );
 
-    const faceCompareItems = [
-        { left: 5, right: 2, question: 1 },
-        { left: 1, right: 3, question: 2 },
-        { left: 4, right: 5, question: 3 },
-    ];
+    const fiveLevels = faceTrainingItems.length === 5;
+    // Four-level games have no Okay prize, so the middle check is worst vs second-best (1 vs 4).
+    const faceCompareItems = fiveLevels
+        ? [
+            { left: 5, right: 2, question: 1 },
+            { left: 1, right: 3, question: 2 },
+            { left: 4, right: 5, question: 3 },
+        ]
+        : [
+            { left: 5, right: 2, question: 1 },
+            { left: 1, right: 4, question: 2 },
+            { left: 4, right: 5, question: 3 },
+        ];
 
     p.faceCompare = {
         timeline: faceCompareItems.map((q) => makeCompareCheck({
             question: q.question,
             left: q.left,
             right: q.right,
+            noun: prizeSet.noun,
+            prompt: prizeSet.compareQuestion,
+            bannerHtml: prizeBanner
+                ? `<div class="prize-intro-images">${prizeBanner}</div>`
+                : "",
             choices: [String(q.left), String(q.right)],
             buttonHtml: [
                 `<button class="jspsych-btn face-choice-btn">
-                    <img src="${faceByValue[q.left].face}" alt="Face ${q.left}" class="face-choice-img" />
+                    <img src="${faceByValue[q.left].face}" alt="${prizeSet.original ? "Face" : prizeSet.noun} ${q.left}" class="face-choice-img" />
                 </button>`,
                 `<button class="jspsych-btn face-choice-btn">
-                    <img src="${faceByValue[q.right].face}" alt="Face ${q.right}" class="face-choice-img" />
+                    <img src="${faceByValue[q.right].face}" alt="${prizeSet.original ? "Face" : prizeSet.noun} ${q.right}" class="face-choice-img" />
                 </button>`,
             ],
             dataExtra: { phase: "prize_face_compare" },
@@ -941,15 +1050,6 @@ const exp = (function() {
     */
 
 
-    // face wedges (value 1–5)
-    const wedges = {
-        one:   { value: 1, color: "#ffffff", face: "./img/new-faces/1.png" },
-        two:   { value: 2, color: "#ffffff", face: "./img/new-faces/2.png" },
-        three: { value: 3, color: "#ffffff", face: "./img/new-faces/3.png" },
-        four:  { value: 4, color: "#ffffff", face: "./img/new-faces/4.png" },
-        five:  { value: 5, color: "#ffffff", face: "./img/new-faces/5.png" },
-    };
-
     const shuffleSeeded = (arr, seed) => {
         const a = arr.slice();
         let s = seed >>> 0;
@@ -977,49 +1077,87 @@ const exp = (function() {
 
     const FORCE_SEED = 42;
     const highForced = buildForcedOrder([5, 4, 2, 1], 12, FORCE_SEED);
-    const mediumForced = buildForcedOrder([4, 2], 12, FORCE_SEED + 1);
-    const half51Forced = buildForcedOrder([5, 1], 12, FORCE_SEED + 2);
-    jsPsych.data.addProperties({
-        high_outcome_order: highForced.join("-"),
-        medium_outcome_order: mediumForced.join("-"),
-        half51_outcome_order: half51Forced.join("-"),
-    });
 
-    // six spinner types
-    const wheelDefs = {
-        high: {
-            sectors: [ wedges.five, wedges.four, wedges.two, wedges.one ],
-            spinner_type: "high",
-            forced_outcomes: highForced,
-        },
-        medium: {
-            sectors: [ wedges.four, wedges.two, wedges.four, wedges.two ],
-            spinner_type: "medium",
-            forced_outcomes: mediumForced,
-        },
-        low: {
-            sectors: [ wedges.three, wedges.three, wedges.three, wedges.three ],
-            spinner_type: "low",
-        },
-        all5: {
-            sectors: [ wedges.five, wedges.five, wedges.five, wedges.five ],
-            spinner_type: "all5",
-        },
-        all1: {
-            sectors: [ wedges.one, wedges.one, wedges.one, wedges.one ],
-            spinner_type: "all1",
-        },
-        half51: {
-            sectors: [ wedges.five, wedges.one, wedges.five, wedges.one ],
-            spinner_type: "half51",
-            forced_outcomes: half51Forced,
-        },
-    };
+    // prize wedges (value 1–5). Four-level games use the 1 / 2 / 4 / 5 slots of the high wheel.
+    const wedgeFor = (value, src) => ({ value, color: "#ffffff", face: src });
+    const src = Object.fromEntries(faceTrainingItems.map((item) => [item.value, item.face]));
+    let wheelDefs;
+    let wheelKeys;
 
-    // six wheels; presentation order shuffled by jsPsych (randomize_order: true)
-    const wheelKeys = ["high", "medium", "low", "all5", "all1", "half51"];
+    if (fiveLevels) {
+        const wedges = {
+            one:   wedgeFor(1, src[1]),
+            two:   wedgeFor(2, src[2]),
+            three: wedgeFor(3, src[3]),
+            four:  wedgeFor(4, src[4]),
+            five:  wedgeFor(5, src[5]),
+        };
+        const mediumForced = buildForcedOrder([4, 2], 12, FORCE_SEED + 1);
+        const half51Forced = buildForcedOrder([5, 1], 12, FORCE_SEED + 2);
+        jsPsych.data.addProperties({
+            prize_set: prizeSet.id,
+            high_outcome_order: highForced.join("-"),
+            medium_outcome_order: mediumForced.join("-"),
+            half51_outcome_order: half51Forced.join("-"),
+        });
+
+        // six spinner types
+        wheelDefs = {
+            high: {
+                sectors: [ wedges.five, wedges.four, wedges.two, wedges.one ],
+                spinner_type: "high",
+                forced_outcomes: highForced,
+            },
+            medium: {
+                sectors: [ wedges.four, wedges.two, wedges.four, wedges.two ],
+                spinner_type: "medium",
+                forced_outcomes: mediumForced,
+            },
+            low: {
+                sectors: [ wedges.three, wedges.three, wedges.three, wedges.three ],
+                spinner_type: "low",
+            },
+            all5: {
+                sectors: [ wedges.five, wedges.five, wedges.five, wedges.five ],
+                spinner_type: "all5",
+            },
+            all1: {
+                sectors: [ wedges.one, wedges.one, wedges.one, wedges.one ],
+                spinner_type: "all1",
+            },
+            half51: {
+                sectors: [ wedges.five, wedges.one, wedges.five, wedges.one ],
+                spinner_type: "half51",
+                forced_outcomes: half51Forced,
+            },
+        };
+        wheelKeys = ["high", "medium", "low", "all5", "all1", "half51"];
+    } else {
+        const wedges = {
+            one:  wedgeFor(1, src[1]),
+            two:  wedgeFor(2, src[2]),
+            four: wedgeFor(4, src[4]),
+            five: wedgeFor(5, src[5]),
+        };
+        jsPsych.data.addProperties({
+            prize_set: prizeSet.id,
+            high_outcome_order: highForced.join("-"),
+        });
+        // the high IME wheel only: four equal wedges, prizes 5, 4, 2, 1
+        wheelDefs = {
+            high: {
+                sectors: [ wedges.five, wedges.four, wedges.two, wedges.one ],
+                spinner_type: "high",
+                forced_outcomes: highForced,
+            },
+        };
+        wheelKeys = ["high"];
+    }
     const wheels = wheelKeys.map((key) => ({ ...wheelDefs[key] }));
 
+    const candyCounter = prizeSet.candyCounter
+        ? { total: prizeSet.candyCounter.start, deltas: prizeSet.candyCounter.deltas }
+        : null;
     let scoreTracker = 0; // track current score
     let round = 1;  // track current round
     let presentedOrder = []; // actual spinner_type order as shown
@@ -1031,7 +1169,8 @@ const exp = (function() {
             createSpinner(c, spinnerData, scoreTracker,
                 jsPsych.timelineVariable('sectors'),
                 jsPsych.timelineVariable('spinner_type'),
-                jsPsych.timelineVariable('forced_outcomes'));
+                jsPsych.timelineVariable('forced_outcomes'),
+                candyCounter);
         },
         canvas_size: [500, 500],
         score: function() {
@@ -1049,6 +1188,7 @@ const exp = (function() {
             data.order_perm = presentedOrder.join("-");
             jsPsych.data.addProperties({ order_perm: presentedOrder.join("-") });
             scoreTracker = data.score
+            if (candyCounter) data.candy_total = candyCounter.total;
         }
     };
 
@@ -1188,7 +1328,8 @@ const exp = (function() {
             createSpinner(c, spinnerData, scoreTracker,
                 chosenWheel.sectors,
                 chosenWheel.spinner_type,
-                chosenWheel.forced_outcomes);
+                chosenWheel.forced_outcomes,
+                candyCounter);
         },
         canvas_size: [500, 500],
         min_spins: 3,
@@ -1205,6 +1346,7 @@ const exp = (function() {
             data.spinner_type = chosenWheel ? chosenWheel.spinner_type : null;
             data.chosen_spinner = chosenWheel ? chosenWheel.spinner_type : null;
             scoreTracker = data.score;
+            if (candyCounter) data.candy_total = candyCounter.total;
         },
     };
 
@@ -1219,7 +1361,7 @@ const exp = (function() {
 
     return p;
 
-}());
+}
 
 const SKIP_CONSENT = false;
 let skipEyeTracking = false;
@@ -1276,56 +1418,126 @@ const attachGaze = (node) => {
     return next;
 };
 
-const fullPath = [exp.soundCheck];
-if (!SKIP_CONSENT) fullPath.push(exp.consent);
-fullPath.push(
-    exp.cameraInstructions,
-    {
-        timeline: [
-            exp.initCamera,
-            exp.calibrationInstructions,
-            exp.calibration,
-            exp.validationPreInstructions,
-            exp.validationPre,
-            exp.calibrationDone,
-        ],
-        conditional_function: () => !skipEyeTracking,
-    },
-    ...attachGaze([
-        exp.sessionCode,
-        exp.introVideo,
-        exp.happinessTraining,
-        exp.thumbsTraining,
-        exp.spinLearnTransition,
-        exp.spinPractice,
-        exp.playGameTransition,
-        exp.introVideo,
-        exp.intro,
+// Survives jsPsych replacing the page, including the thank-you screen.
+const installAllGamesButton = () => {
+    const btn = document.createElement("button");
+    btn.id = "all-games";
+    btn.type = "button";
+    btn.className = "jspsych-btn all-games-btn";
+    btn.textContent = "All games";
+    btn.addEventListener("click", () => location.reload());
+
+    const ensure = () => {
+        if (!document.body.contains(btn)) document.body.appendChild(btn);
+    };
+    ensure();
+    const observer = new MutationObserver(ensure);
+    observer.observe(document.body, { childList: true });
+};
+
+const startSelectedGame = (prizeSet) => {
+    const exp = buildExperiment(prizeSet);
+    installAllGamesButton();
+
+    const teachPrizes = [
         exp.facesTransition,
+        ...(exp.prizeIntro ? [exp.prizeIntro] : []),
         exp.faceTraining,
         exp.faceCompare,
-        exp.task,
-        exp.chooseTransition,
-        exp.bonusChoice,
-        exp.bonusSpin,
-    ]),
-    {
-        timeline: [exp.validationPostInstructions, exp.validationPost],
-        conditional_function: () => !skipEyeTracking,
-    },
-    ...attachGaze([exp.outroVideo])
-);
+    ];
 
-const timeline = [
-    exp.home,
-    {
-        timeline: fullPath,
-        conditional_function: () => runMode === "full",
-    },
-    {
-        timeline: [exp.task],
-        conditional_function: () => runMode === "test",
-    },
-];
+    const fullPath = [exp.soundCheck];
+    if (!SKIP_CONSENT) fullPath.push(exp.consent);
+    fullPath.push(
+        exp.cameraInstructions,
+        {
+            timeline: [
+                exp.initCamera,
+                exp.calibrationInstructions,
+                exp.calibration,
+                exp.validationPreInstructions,
+                exp.validationPre,
+                exp.calibrationDone,
+            ],
+            conditional_function: () => !skipEyeTracking,
+        },
+        ...attachGaze([
+            exp.sessionCode,
+            exp.introVideo,
+            exp.happinessTraining,
+            exp.thumbsTraining,
+            exp.spinLearnTransition,
+            exp.spinPractice,
+            exp.playGameTransition,
+            exp.introVideo,
+            exp.intro,
+            ...teachPrizes,
+            exp.task,
+            exp.chooseTransition,
+            exp.bonusChoice,
+            exp.bonusSpin,
+        ]),
+        {
+            timeline: [exp.validationPostInstructions, exp.validationPost],
+            conditional_function: () => !skipEyeTracking,
+        },
+        ...attachGaze([exp.outroVideo])
+    );
 
-jsPsych.run(timeline);
+    const timeline = [
+        exp.home,
+        {
+            timeline: fullPath,
+            conditional_function: () => runMode === "full",
+        },
+        {
+            timeline: [exp.task],
+            conditional_function: () => runMode === "test",
+        },
+        {
+            timeline: attachGaze([
+                exp.playGameTransition,
+                exp.introVideo,
+                exp.intro,
+                ...teachPrizes,
+                exp.task,
+                exp.chooseTransition,
+                exp.bonusChoice,
+                exp.bonusSpin,
+                exp.outroVideo,
+            ]),
+            conditional_function: () => runMode === "game",
+        },
+    ];
+
+    jsPsych.run(timeline);
+};
+
+const showGameSelect = () => {
+    const root = document.createElement("div");
+    root.id = "game-select";
+    root.className = "game-select";
+    const cards = PRIZE_SETS.map((set) => {
+        const thumbs = set.prizes.map((prize) =>
+            `<img src="${prize.face}" alt="" />`
+        ).join("");
+        return `<button type="button" class="game-select-btn" data-prize-set="${set.id}">` +
+            `<span class="game-select-prizes">${thumbs}</span>` +
+            `<span class="game-select-name">${set.name}</span>` +
+            `</button>`;
+    }).join("");
+    root.innerHTML =
+        `<h1 class="game-select-title">Choose a game</h1>` +
+        `<div class="game-select-grid">${cards}</div>`;
+    document.body.appendChild(root);
+    root.addEventListener("click", (event) => {
+        const btn = event.target.closest("[data-prize-set]");
+        if (!btn) return;
+        const set = PRIZE_SETS.find((item) => item.id === btn.dataset.prizeSet);
+        if (!set) return;
+        root.remove();
+        startSelectedGame(set);
+    });
+};
+
+showGameSelect();
